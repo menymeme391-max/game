@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة صائد الكرات</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            touch-action: none;
+            background: #f8fafc;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #ebf8ff, #ffffff);
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            pointer-events: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .score-card {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            pointer-events: auto;
+        }
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+            display: none;
+            width: 300px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui-overlay">
+        <div class="score-card">
+            <span class="text-gray-500 font-bold ml-2">النقاط:</span>
+            <span id="score" class="text-blue-600 text-2xl font-black">0</span>
+        </div>
+        <div class="score-card">
+            <span class="text-gray-500 font-bold ml-2">القلوب:</span>
+            <span id="lives" class="text-red-500 text-2xl">❤️❤️❤️</span>
+        </div>
+    </div>
+
+    <div id="gameOver" class="game-over">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">انتهت اللعبة!</h2>
+        <p class="text-gray-600 mb-6">لقد جمعت <span id="finalScore" class="font-bold text-blue-600">0</span> نقطة.</p>
+        <button onclick="resetGame()" class="bg-blue-600 text-white px-8 py-3 rounded-full font-bold hover:bg-blue-700 transition-all w-full">
+            العب مرة أخرى
+        </button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        let score = 0;
+        let lives = 3;
+        let gameActive = true;
+        let balls = [];
+        let basket = {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 20,
+            color: '#2563eb'
+        };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            basket.y = canvas.height - 60;
+            basket.x = canvas.width / 2 - basket.width / 2;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // التحكم بالماوس أو اللمس
+        function updateBasketPos(clientX) {
+            if (!gameActive) return;
+            basket.x = clientX - basket.width / 2;
+            // منع السلة من الخروج عن الشاشة
+            if (basket.x < 0) basket.x = 0;
+            if (basket.x + basket.width > canvas.width) basket.x = canvas.width - basket.width;
+        }
+
+        window.addEventListener('mousemove', (e) => updateBasketPos(e.clientX));
+        window.addEventListener('touchmove', (e) => {
+            updateBasketPos(e.touches[0].clientX);
+            e.preventDefault();
+        }, { passive: false });
+
+        class Ball {
+            constructor() {
+                this.radius = 15 + Math.random() * 10;
+                this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+                this.y = -this.radius;
+                this.speed = 3 + Math.random() * 4 + (score / 10); // تزداد السرعة مع النقاط
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+            }
+
+            update() {
+                this.y += this.speed;
+
+                // التحقق من الاصطدام بالسلة
+                if (this.y + this.radius > basket.y && 
+                    this.y - this.radius < basket.y + basket.height &&
+                    this.x > basket.x && 
+                    this.x < basket.x + basket.width) {
+                    
+                    score++;
+                    scoreElement.innerText = score;
+                    return false; // حذف الكرة
+                }
+
+                // التحقق من تجاوز الكرة للشاشة (خسارة قلب)
+                if (this.y - this.radius > canvas.height) {
+                    lives--;
+                    updateLivesDisplay();
+                    if (lives <= 0) endGame();
+                    return false; // حذف الكرة
+                }
+
+                return true;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                // إضافة لمعان للكرة
+                ctx.beginPath();
+                ctx.arc(this.x - this.radius/3, this.y - this.radius/3, this.radius/4, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,0.4)';
+                ctx.fill();
+                ctx.closePath();
+            }
+        }
+
+        function updateLivesDisplay() {
+            livesElement.innerText = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function endGame() {
+            gameActive = false;
+            finalScoreElement.innerText = score;
+            gameOverScreen.style.display = 'block';
+        }
+
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            balls = [];
+            gameActive = true;
+            scoreElement.innerText = '0';
+            updateLivesDisplay();
+            gameOverScreen.style.display = 'none';
+            animate();
+        }
+
+        let lastTime = 0;
+        function animate(time = 0) {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // إضافة كرات جديدة كل فترة
+            if (time - lastTime > 1000 - Math.min(score * 10, 500)) {
+                balls.push(new Ball());
+                lastTime = time;
+            }
+
+            // رسم السلة
+            ctx.fillStyle = basket.color;
+            ctx.beginPath();
+            ctx.roundRect(basket.x, basket.y, basket.width, basket.height, 10);
+            ctx.fill();
+
+            // تحديث ورسم الكرات
+            balls = balls.filter(ball => {
+                const active = ball.update();
+                if (active) ball.draw();
+                return active;
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // رسم مستطيل مدور يدوي للمتصفحات القديمة
+        if (!CanvasRenderingContext2D.prototype.roundRect) {
+            CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2;
+                if (h < 2 * r) r = h / 2;
+                this.moveTo(x + r, y);
+                this.arcTo(x + w, y, x + w, y + h, r);
+                this.arcTo(x + w, y + h, x, y + h, r);
+                this.arcTo(x, y + h, x, y, r);
+                this.arcTo(x, y, x + w, y, r);
+                return this;
+            }
+        }
+
+        window.onload = () => animate();
+    </script>
+</body>
+</html>
